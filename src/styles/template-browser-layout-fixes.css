@@ -501,3 +501,35 @@
         height: min(232px, calc(232px / var(--tb-art-ratio)));
     }
 }
+
+/* Business and visiting cards keep their landscape card proportions.
+   They are deliberately shorter than square/poster previews and are never
+   stretched to fill the preview frame (Facebook covers remain wider). */
+.tb-preview-button .tb-artwork.tb-size-visitingCard,
+.tb-preview-button .tb-artwork.tb-size-businessCard {
+    width: min(100%, 250px);
+    height: auto;
+    aspect-ratio: 16 / 9;
+    max-height: 150px;
+    flex: 0 0 auto;
+}
+
+.tb-preview-button .tb-artwork.tb-size-facebookCover {
+    width: min(100%, 250px);
+    height: auto;
+    aspect-ratio: 2.58 / 1;
+    max-height: 110px;
+    flex: 0 0 auto;
+}
+
+@media (max-width: 760px) {
+    .tb-preview-button .tb-artwork.tb-size-visitingCard,
+    .tb-preview-button .tb-artwork.tb-size-businessCard {
+        width: min(100%, 250px);
+        max-height: 150px;
+    }
+
+    .tb-preview-button .tb-artwork.tb-size-facebookCover {
+        max-height: 110px;
+    }
+}

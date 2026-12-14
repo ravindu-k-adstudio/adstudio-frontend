@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import TemplateBrowser from "../components/TemplateBrowser";
 import templates from "../data/templates"
-import { TEMPLATE_SIZES } from "../data/templates";
+import { TEMPLATE_SIZES, prepareTemplateForSize } from "../data/templates";
 import { useNavigate, useLocation } from "react-router-dom";
 import TopBar from "./TopBar";
 import LeftPanel from "./LeftPanel";
@@ -21,14 +21,14 @@ import {
 
 import DiscountTagPicker from "../components/DiscountTagPicker";
 import { FaTextWidth } from "react-icons/fa";
+import AIAdGeneratorModal from "../components/AIAdGeneratorModal";
 import AIAssistanceModal from "../components/AIAssistanceModal";
-import { recommendTemplate } from "../utils/aiDesignAssistant";
 import BusinessPhotoBackgroundPicker
     from "../components/BusinessPhotoBackgroundPicker";
 import "../styles/adstudio-responsive.css";
 
-const API_URL = "http://192.168.1.28:5000/api"; // your IP
-// const API_URL = import.meta.env.VITE_API_URL;
+// const API_URL = "http://localhost:5000/api"; // your IP
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
 const getCanvasDimensions = size => {
     return CANVAS_SIZES[size]?.editor || CANVAS_SIZES.square.editor;
@@ -42,6 +42,18 @@ export default function AdStudio() {
     const editingAd = location.state?.ad || null;
 
     const [language, setLanguage] = useState("en");
+    const [uiTheme, setUiTheme] = useState(() => {
+        try {
+            const saved = localStorage.getItem("adstudio-ui-theme");
+            if (saved === "light" || saved === "dark") return saved;
+            return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        } catch { return "light"; }
+    });
+    const toggleUiTheme = () => setUiTheme(current => {
+        const next = current === "dark" ? "light" : "dark";
+        try { localStorage.setItem("adstudio-ui-theme", next); } catch {}
+        return next;
+    });
     const t = translations[language] || translations.en;
 
     const [adSize, setAdSize] = useState("square");
@@ -62,10 +74,14 @@ export default function AdStudio() {
     // Welcome tutorial video
     const [showEditTutorial, setShowEditTutorial] = useState(true);
 
-    // AI assistance appears after tutorial closes
+    // The tutorial is followed by the original voice-guided choice screen.
     const [showAIAssistance, setShowAIAssistance] = useState(false);
+    const [showAIAdGenerator, setShowAIAdGenerator] = useState(false);
+    const [isEditingAIResult, setIsEditingAIResult] = useState(false);
+    const [showSetDetails, setShowSetDetails] = useState(false);
+    const [aiGenerationId, setAiGenerationId] = useState(editingAd?.aiGenerationId || null);
 
-    // Close tutorial and open AI assistance
+    // After the video, let the user choose AI generation or template browsing.
     const handleCloseTutorial = () => {
         setShowEditTutorial(false);
         setShowAIAssistance(true);
@@ -166,15 +182,11 @@ export default function AdStudio() {
         return () => window.removeEventListener("resize", handleResize);
     }, []);
 
-    // Allow the Canvas toolbar (and any existing integrations using its
-    // fallback event) to open the same AI assistance modal.
+    // Allow the Canvas toolbar to open the AI Ad Generator.
     useEffect(() => {
-        const openAIAssistance = () => setShowAIAssistance(true);
-
-        window.addEventListener("adstudio-open-ai-assistance", openAIAssistance);
-        return () => {
-            window.removeEventListener("adstudio-open-ai-assistance", openAIAssistance);
-        };
+        const openAIAdGenerator = () => { setIsEditingAIResult(false); setShowAIAdGenerator(true); };
+        window.addEventListener("adstudio-open-ai-generator", openAIAdGenerator);
+        return () => window.removeEventListener("adstudio-open-ai-generator", openAIAdGenerator);
     }, []);
 
     useEffect(() => {
@@ -549,14 +561,18 @@ export default function AdStudio() {
                 }
 
                 const loadedImages = await Promise.all(
-                    (parsed.images || []).map(i =>
-                        new Promise(resolve => {
+                    (parsed.images || []).map(i => {
+                        if (i.type === "socialBar" || i.assetType === "socialBar") {
+                            return Promise.resolve({ ...i, image: null });
+                        }
+                        return new Promise(resolve => {
                             const img = new window.Image();
-                            img.src = i.src;
                             img.onload = () => resolve({ ...i, image: img });
                             img.onerror = () => resolve({ ...i, image: null });
-                        })
-                    )
+                            if (i.src) img.src = i.src;
+                            else resolve({ ...i, image: null });
+                        });
+                    })
                 );
 
                 setImages(loadedImages);
@@ -1463,72 +1479,290 @@ AD SIZE LAYOUT MANAGER
 
 
     /* ============================================================
-   AI ASSISTANCE — GENERATE FROM EXISTING TEMPLATES
-   ============================================================ */
+       SET DETAILS — update matching editable template / AI text layers
+       without changing the current design layout or other elements.
+    ============================================================ */
+    const applyBusinessDetails = async (details = {}) => {
+        const fieldRules = {
+            businessName: { roles: ["businessName"], ids: [1, "ai-brand"] },
+            tagline: { roles: ["tagline"], ids: [2, "ai-tagline"] },
+            description: { roles: ["description"], ids: [3] },
+            phone: { roles: ["phone"], ids: [4] },
+            email: { roles: ["email"], ids: [5] },
+            address: { roles: ["address"], ids: [6] },
+            website: { roles: ["website"], ids: [7] },
+            offer: { roles: ["offer"], ids: ["ai-offer"] }
+        };
+        const supplied = Object.entries(fieldRules)
+            .filter(([field]) => String(details[field] || "").trim());
+        let nextTexts = [...texts];
+        const updatedFields = new Set();
 
-    const generateAIDesign = async (formData) => {
-        const selectedTemplate = recommendTemplate({
-            templates,
-            prompt: formData.prompt,
-            businessType: formData.businessType,
-            size: formData.size
-        });
-
-        if (!selectedTemplate) {
-            throw new Error("No suitable template was found.");
+        for (const [field, rule] of supplied) {
+            const value = String(details[field]).trim();
+            const index = nextTexts.findIndex((item) =>
+                rule.roles.includes(item.role) || rule.ids.some((id) => String(item.id) === String(id))
+            );
+            if (index >= 0) {
+                nextTexts[index] = { ...nextTexts[index], text: value };
+                updatedFields.add(field);
+            }
         }
 
-        /*
-         * Customize the template's editable text before loading it.
-         * This lets the existing loadTemplate function prepare the
-         * normal Canvas objects, images, blocks and background.
-         */
-        const textOverrides = {
-            businessName: formData.businessName,
-            tagline: formData.tagline,
-            description: formData.description,
-            offer: formData.offer,
-            phone: formData.phone,
-            email: formData.email,
-            address: formData.address
-        };
+        // If a current design has no placeholder for a supplied brand / offer
+        // field (for example an unedited original AI image), add a movable text
+        // layer instead of silently dropping the user's information.
+        const fallbackTextFields = ["businessName", "tagline", "description", "offer"]
+            .filter((field) => details[field]?.trim() && !updatedFields.has(field));
+        if (fallbackTextFields.length) {
+            const { width: canvasWidth, height: canvasHeight } = getCanvasDimensions(adSize);
+            const fallbackPositions = {
+                businessName: { x: .06, y: .06, w: .82, size: .045 },
+                tagline: { x: .06, y: .14, w: .82, size: .03 },
+                description: { x: .06, y: .21, w: .82, size: .027 },
+                offer: { x: .62, y: .78, w: .32, size: .04 }
+            };
+            fallbackTextFields.forEach((field) => {
+                const pos = fallbackPositions[field];
+                nextTexts.push({
+                    id: makeId(`business-${field}`),
+                    role: field,
+                    type: field === "offer" ? "promotion" : "business",
+                    text: String(details[field]).trim(),
+                    x: canvasWidth * pos.x,
+                    y: canvasHeight * pos.y,
+                    width: canvasWidth * pos.w,
+                    fontSize: Math.max(10, Math.min(canvasWidth, canvasHeight) * pos.size),
+                    fill: "#ffffff",
+                    fontFamily: "Poppins",
+                    fontStyle: "bold",
+                    align: "left",
+                    draggable: true
+                });
+                updatedFields.add(field);
+            });
+        }
 
-        const customizedTemplate = {
-            ...selectedTemplate,
+        // Contact information can be added as one new editable line when an
+        // AI-generated design has no dedicated contact placeholders.
+        const contactFields = ["phone", "email", "address", "website"]
+            .filter((field) => details[field]?.trim() && !updatedFields.has(field));
+        if (contactFields.length) {
+            const { width: canvasWidth, height: canvasHeight } = getCanvasDimensions(adSize);
+            const contactText = contactFields.map((field) => {
+                const prefix = { phone: "☎ ", email: "✉ ", address: "⌖ ", website: "⌘ " }[field];
+                return `${prefix}${String(details[field]).trim()}`;
+            }).join("   ·   ");
+            nextTexts.push({
+                id: makeId("business-contact"),
+                role: "contactDetails",
+                type: "contact",
+                text: contactText,
+                x: canvasWidth * 0.05,
+                y: canvasHeight * 0.9,
+                width: canvasWidth * 0.9,
+                fontSize: Math.max(10, Math.min(canvasWidth, canvasHeight) * 0.025),
+                fill: "#ffffff",
+                fontFamily: "Poppins",
+                fontStyle: "bold",
+                align: "left",
+                draggable: true
+            });
+        }
 
-            selectedSize: formData.size,
+        const nextDiscountTags = details.offer?.trim()
+            ? discountTags.map((tag, index) => index === 0 ? { ...tag, text: details.offer.trim() } : tag)
+            : discountTags;
 
-            texts: (selectedTemplate.texts || []).map((item) => {
-                const replacement = textOverrides[item.role];
+        let nextImages = [...images];
+        if (details.logoDataUrl) {
+            const logoImage = new window.Image();
+            logoImage.crossOrigin = "anonymous";
+            await new Promise((resolve, reject) => {
+                logoImage.onload = resolve;
+                logoImage.onerror = () => reject(new Error("The uploaded logo could not be loaded."));
+                logoImage.src = details.logoDataUrl;
+            });
+            const existingLogoIndex = nextImages.findIndex((item) =>
+                item.assetType === "logo" || item.type === "logo" || String(item.id).toLowerCase().includes("logo")
+            );
+            const logoElement = {
+                ...(existingLogoIndex >= 0 ? nextImages[existingLogoIndex] : {}),
+                id: existingLogoIndex >= 0 ? nextImages[existingLogoIndex].id : makeId("business-logo"),
+                type: "image",
+                assetType: "logo",
+                src: details.logoDataUrl,
+                image: logoImage,
+                x: existingLogoIndex >= 0 ? (nextImages[existingLogoIndex].x ?? 18) : 18,
+                y: existingLogoIndex >= 0 ? (nextImages[existingLogoIndex].y ?? 18) : 18,
+                width: existingLogoIndex >= 0 ? (nextImages[existingLogoIndex].width ?? 72) : Math.min(getCanvasDimensions(adSize).width * 0.18, 82),
+                height: existingLogoIndex >= 0 ? (nextImages[existingLogoIndex].height ?? 54) : Math.min(getCanvasDimensions(adSize).height * 0.14, 58),
+                rotation: 0,
+                draggable: true
+            };
+            if (existingLogoIndex >= 0) nextImages[existingLogoIndex] = logoElement;
+            else nextImages.push(logoElement);
+        }
 
-                if (
-                    typeof replacement === "string" &&
-                    replacement.trim()
-                ) {
-                    return {
-                        ...item,
-                        text: replacement.trim()
-                    };
-                }
-
-                return item;
-            })
-        };
-
-        /*
-         * Use the real template loader. Do not create a separate
-         * canvas or replace the existing editor.
-         */
-        await loadTemplate(customizedTemplate);
-
-        setShowAIAssistance(false);
-        setShowTemplates(false);
+        setTexts(nextTexts);
+        setImages(nextImages);
+        setDiscountTags(nextDiscountTags);
         setIsDirty(true);
+        setSelectedId(null);
+        setTimeout(() => pushHistory({
+            texts: nextTexts,
+            images: nextImages,
+            icons,
+            shapes,
+            blocks,
+            borders,
+            discountTags: nextDiscountTags,
+            background
+        }), 0);
+    };
+
+    /* ============================================================
+       AI AD GENERATOR — ONE AI VISUAL, SIX COMPLETE EDITABLE ADS
+       All copy, offer badges, CTA and contact rows are native editor layers.
+       Switching variations never creates another OpenAI request.
+    ============================================================ */
+
+    const importAIAdDesign = async ({ form, artworkUrl, generationId, variant, template, download = false }) => {
+        const selectedSize = form?.size || "square";
+        setAiGenerationId(generationId || null);
+
+        // Suggestions 4–6 are real AdStudio templates. Load the selected template
+        // through the same editor pipeline used by TemplateBrowser; never place the
+        // AI artwork over its existing background or composition.
+        if (variant?.id?.startsWith("template-") && template) {
+            const preparedTemplate = prepareTemplateForSize({ ...template, selectedSize }, selectedSize);
+            await loadTemplate(preparedTemplate);
+            setShowAIAdGenerator(true);
+            setIsEditingAIResult(true);
+            setIsDirty(true);
+            if (download) {
+                window.setTimeout(() => {
+                    try {
+                        const output = CANVAS_SIZES[selectedSize].export;
+                        const canvasWidth = CANVAS_SIZES[selectedSize].editor.width;
+                        const dataUrl = canvasRef.current?.toDataURL({ pixelRatio: output.width / canvasWidth });
+                        if (!dataUrl) throw new Error("Canvas export is not ready.");
+                        const link = document.createElement("a"); link.href = dataUrl;
+                        link.download = `adstudio-template-${variant.id}-${Date.now()}.png`;
+                        document.body.appendChild(link); link.click(); link.remove();
+                    } catch (error) {
+                        console.error("AI template download failed:", error);
+                        alert("The template was opened in AdStudio, but download could not start. Please use the normal Download tool.");
+                    }
+                }, 700);
+            }
+            return;
+        }
+
+        if (!artworkUrl) throw new Error("The generated artwork is missing.");
+        const dimensions = CANVAS_SIZES[selectedSize] || CANVAS_SIZES.square;
+        const { width, height } = dimensions.editor;
+        const scale = Math.min(width, height);
+        const pad = scale * 0.065;
+        const image = new window.Image();
+        image.crossOrigin = "anonymous";
+        await new Promise((resolve, reject) => {
+            image.onload = resolve;
+            image.onerror = () => reject(new Error("The generated artwork could not be loaded. Please try again."));
+            image.src = artworkUrl;
+        });
+
+        const variantId = variant?.id || "original";
+        const sourceWidth = image.naturalWidth || image.width || width;
+        const sourceHeight = image.naturalHeight || image.height || height;
+        const sourceRatio = sourceWidth / sourceHeight;
+        const canvasRatio = width / height;
+        let crop = { x: 0, y: 0, width: sourceWidth, height: sourceHeight };
+        if (sourceRatio > canvasRatio) {
+            const cropWidth = sourceHeight * canvasRatio;
+            crop = { x: (sourceWidth - cropWidth) / 2, y: 0, width: cropWidth, height: sourceHeight };
+        } else if (sourceRatio < canvasRatio) {
+            const cropHeight = sourceWidth / canvasRatio;
+            crop = { x: 0, y: (sourceHeight - cropHeight) / 2, width: sourceWidth, height: cropHeight };
+        }
+        const textItems = [], blockItems = [], imageItems = [], iconItems = [], discountTagItems = [];
+        const borderItems = variantId === "subtle" ? [{ id: "ai-refined-border", x: width * 0.018, y: height * 0.018, width: width * 0.964, height: height * 0.964, stroke: "rgba(255,255,255,0.88)", color: "rgba(255,255,255,0.88)", strokeWidth: Math.max(1, scale * 0.004), style: "solid", cornerRadius: 0, draggable: true }] : [];
+        const background = { type: "image", src: artworkUrl, image, crop, x: 0, y: 0, width, height, rotation: 0 };
+
+        // The original remains exactly as generated. Refined adds only a border;
+        // Dark adds a restrained translucent treatment and a small social row.
+        if (variantId === "subtle") {
+            blockItems.push({ id: "ai-subtle-tone", shape: "rectangle", x: 0, y: 0, width, height, fill: "rgba(255,248,230,0.035)", draggable: true });
+        }
+        if (variantId === "dark") {
+            blockItems.push({ id: "ai-dark-tint", shape: "rectangle", x: 0, y: 0, width, height, fill: "rgba(5,12,25,0.16)", draggable: true });
+            const social = [["FaFacebookF", "#1877F2"], ["FaInstagram", "#E4405F"], ["FaWhatsapp", "#25D366"], ["FaYoutube", "#FF0033"]];
+            const socialSize = Math.max(14, scale * 0.032);
+            const totalWidth = socialSize * 4 + socialSize * 0.22 * 3;
+            const startX = (width - totalWidth) / 2;
+            for (const [index, [iconName, color]] of social.entries()) {
+                const socialIcon = await createIconElement({ id: `ai-dark-social-${index}`, iconName, color, x: startX + index * socialSize * 1.22, y: height - pad - socialSize, width: socialSize, height: socialSize });
+                imageItems.push({ ...socialIcon, type: "socialIcon", assetType: "socialIcon", platform: iconName, chipColor: "#ffffff", chipShape: "circle", brandColor: color, draggable: true });
+            }
+        }
+
+
+
+        // Keep every generated editable element inside the selected editor canvas.
+        // Konva text uses an automatic height, so reserve at least 1.7 font-heights below each baseline.
+        const clamp = (value, min, max) => Math.max(min, Math.min(Number.isFinite(value) ? value : min, Math.max(min, max)));
+        const safeTexts = textItems.map(item => {
+            const safeWidth = clamp(item.width || width, 24, width - pad * 2);
+            const fontSize = Math.max(6, Math.min(item.fontSize || scale * 0.03, scale * 0.085));
+            const estimatedHeight = Math.max(fontSize * 1.65, 12);
+            return { ...item, x: clamp(item.x, 0, width - safeWidth), y: clamp(item.y, 0, height - estimatedHeight - 2), width: safeWidth, fontSize };
+        });
+        const safeBlocks = blockItems.map(item => {
+            const safeWidth = clamp(item.width || width, 8, width);
+            const safeHeight = clamp(item.height || 8, 8, height);
+            return { ...item, x: clamp(item.x, 0, width - safeWidth), y: clamp(item.y, 0, height - safeHeight), width: safeWidth, height: safeHeight };
+        });
+        const safeIcons = iconItems.map(item => {
+            const safeWidth = clamp(item.width || 16, 8, width);
+            const safeHeight = clamp(item.height || 16, 8, height);
+            return { ...item, x: clamp(item.x, 0, width - safeWidth), y: clamp(item.y, 0, height - safeHeight), width: safeWidth, height: safeHeight };
+        });
+        const safeImages = imageItems.map(item => {
+            const safeWidth = clamp(item.width || 16, 8, width);
+            const safeHeight = clamp(item.height || 16, 8, height);
+            return { ...item, x: clamp(item.x, 0, width - safeWidth), y: clamp(item.y, 0, height - safeHeight), width: safeWidth, height: safeHeight };
+        });
+        const safeTags = discountTagItems.map(item => {
+            const safeWidth = clamp(item.width || 20, 8, width);
+            const safeHeight = clamp(item.height || 20, 8, height);
+            return { ...item, x: clamp(item.x, 0, width - safeWidth), y: clamp(item.y, 0, height - safeHeight), width: safeWidth, height: safeHeight };
+        });
+        sizeLayoutsRef.current = {};
+        setTemplateData(null); setAdSize(selectedSize); setTexts(safeTexts); setImages(safeImages);
+        setIcons(safeIcons); setShapes([]); setBlocks(safeBlocks); setBorders(borderItems);
+        setDiscountTags(safeTags); setBackground(background); setSelectedId(null);
+        setEditingBackground(false); setTool("select"); setShowAIAdGenerator(true); setIsEditingAIResult(true); setShowTemplates(false); setIsDirty(true);
+        pushHistory({ texts: safeTexts, images: safeImages, icons: safeIcons, shapes: [], blocks: safeBlocks, borders: borderItems, discountTags: safeTags, background });
+
+        if (download) {
+            window.setTimeout(() => {
+                try {
+                    const output = CANVAS_SIZES[selectedSize].export;
+                    const dataUrl = canvasRef.current?.toDataURL({ pixelRatio: output.width / width });
+                    if (!dataUrl) throw new Error("Canvas export is not ready.");
+                    const link = document.createElement("a"); link.href = dataUrl;
+                    link.download = `adstudio-ai-ad-${variantId}-${Date.now()}.png`;
+                    document.body.appendChild(link); link.click(); link.remove();
+                } catch (error) {
+                    console.error("AI design download failed:", error);
+                    alert("The design was opened in AdStudio, but download could not start. Please use the normal Download tool.");
+                }
+            }, 700);
+        }
     };
 
 
-
-    /* ================= TEMPLATE IMAGE REPLACEMENT ================= */
+        /* ================= TEMPLATE IMAGE REPLACEMENT ================= */
 
     const replaceTemplateImage = (imageId, file) => {
         if (!file) return;
@@ -1627,12 +1861,9 @@ AD SIZE LAYOUT MANAGER
                     ? images.filter(item => item.id !== target.id)
                     : images;
 
-            const nextIcons =
-                collection === "icons"
-                    ? icons.map(item =>
-                        item.id === target.id ? replacementIcon : item
-                    )
-                    : [...icons, replacementIcon];
+            const nextIcons = target && collection === "icons"
+                ? icons.map(item => item.id === target.id ? replacementIcon : item)
+                : [...icons, replacementIcon];
 
             const nextTexts =
                 collection === "texts"
@@ -1920,7 +2151,8 @@ AD SIZE LAYOUT MANAGER
                 }),
                 image,
                 size: adSize,
-                language
+                language,
+                aiGenerationId
             };
 
             const url = adId ? `${API_URL}/ads/${adId}` : `${API_URL}/ads/save`;
@@ -2094,7 +2326,7 @@ AD SIZE LAYOUT MANAGER
 
 
     return (
-        <div className="h-screen flex flex-col bg-white overflow-hidden">
+        <div className={`adstudio-shell h-screen flex flex-col overflow-hidden ${uiTheme === "dark" ? "theme-dark" : "theme-light"}`} data-theme={uiTheme}>
             <TopBar
                 adSize={adSize}
                 // setAdSize={setAdSize}
@@ -2107,8 +2339,27 @@ AD SIZE LAYOUT MANAGER
                 adId={adId}
                 setAdId={setAdId}
                 onOpenTemplates={() => setShowTemplates(true)}
+                aiGenerationId={aiGenerationId}
+                uiTheme={uiTheme}
+                onToggleUiTheme={toggleUiTheme}
             />
 
+            {isEditingAIResult && (
+                <button
+                    type="button"
+                    className="ai-results-canvas-back"
+                    onClick={() => {
+                        // Keep the generator mounted and reveal its existing result state.
+                        // This allows repeated result -> editor -> result navigation without regenerating.
+                        setSelectedId(null);
+                        setShowAIAdGenerator(true);
+                        setIsEditingAIResult(false);
+                    }}
+                    title="Return to the six generated designs"
+                >
+                    <span aria-hidden="true">←</span> Back to AI results
+                </button>
+            )}
 
             <div className="studio-layout">
                 <LeftPanel
@@ -2121,6 +2372,7 @@ AD SIZE LAYOUT MANAGER
                     setBackground={setBackground}
                     blocks={blocks}
                     setBlocks={setBlocks}
+                    selectedId={selectedId}
                     isMobile={isMobile}
                     editingBackground={editingBackground}
                     setEditingBackground={setEditingBackground}
@@ -2142,7 +2394,8 @@ AD SIZE LAYOUT MANAGER
                     onOpenClipArt={() =>
                         setShowClipArtPicker(true)
                     }
-                    onOpenAIAssistance={() => setShowAIAssistance(true)}
+                    onOpenAIAdGenerator={() => { setIsEditingAIResult(false); setShowAIAdGenerator(true); }}
+                    onOpenSetDetails={() => setShowSetDetails(true)}
                     onReplaceImage={replaceTemplateImage}
                     onReplaceIcon={openIconReplacement}
                     onReplaceDiscountTag={openDiscountTagReplacement}
@@ -2186,7 +2439,9 @@ AD SIZE LAYOUT MANAGER
                     setEditingBackground={setEditingBackground}
                     hideCanvasToolbar={
                         showTemplates ||
+                        showAIAdGenerator ||
                         showAIAssistance ||
+                        showSetDetails ||
                         showIconPicker ||
                         showClipArtPicker ||
                         showDiscountTagPicker
@@ -2226,8 +2481,33 @@ AD SIZE LAYOUT MANAGER
             {showAIAssistance && (
                 <AIAssistanceModal
                     onClose={() => setShowAIAssistance(false)}
-                    onGenerate={generateAIDesign}
-                    onOpenTemplates={() => setShowTemplates(true)}
+                    onGenerate={() => {
+                        setShowAIAssistance(false);
+                        setIsEditingAIResult(false);
+                        setShowAIAdGenerator(true);
+                    }}
+                    onOpenTemplates={() => {
+                        setShowAIAssistance(false);
+                        setShowTemplates(true);
+                    }}
+                />
+            )}
+
+            {showSetDetails && (
+                <AIAssistanceModal
+                    mode="details"
+                    onClose={() => setShowSetDetails(false)}
+                    onApplyDetails={applyBusinessDetails}
+                />
+            )}
+
+            {showAIAdGenerator && (
+                <AIAdGeneratorModal
+                    onClose={() => { setShowAIAdGenerator(false); setIsEditingAIResult(false); }}
+                    onUseDesign={importAIAdDesign}
+                    user={{ ...user, token }}
+                    language={language}
+                    hidden={isEditingAIResult}
                 />
             )}
 

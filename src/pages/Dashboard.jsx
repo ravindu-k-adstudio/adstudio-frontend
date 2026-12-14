@@ -42,9 +42,10 @@ import Footer from "../components/Footer";
 import { useAuth } from "../context/AuthContext";
 import { PLANS } from "../data/plans";
 import logo from "../assets/adstudio-logo.png";
+import "../styles/dashboard-compact.css";
 
 const API_URL =
-    import.meta.env.VITE_API_URL || "http://192.168.1.28:5000/api";
+    import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
 /* AdStudio theme */
 const THEME = {
@@ -124,19 +125,13 @@ const getPlanName = (planKey, planObject) => {
 };
 
 const getPlanCredits = (planKey) => {
-    const credits = {
-        starter: 5,
-        basic: 7,
-        growth: 15,
-        scale: 40,
-        lifetime: Infinity,
-    };
+    const credits = { starter: 20, grow: 50, scale: 200 };
 
     return credits[String(planKey || "starter").toLowerCase()] ?? 0;
 };
 
 function Dashboard() {
-    const { user, token } = useAuth();
+    const { user, token, refreshUser } = useAuth();
     const navigate = useNavigate();
 
     const [ads, setAds] = useState([]);
@@ -151,19 +146,16 @@ function Dashboard() {
 
     const planName = getPlanName(planKey, currentPlanObj);
     const hasPaid = Boolean(user?.hasPaid);
-    const isLifetime = planKey === "lifetime" && hasPaid;
-
+    const isPlanActive = Boolean(hasPaid && user?.subscriptionExpiresAt && new Date(user.subscriptionExpiresAt) > new Date());
+    const isLifetime = false;
     const creditBalance = numberValue(user?.downloadCredits);
-    const downloadCredits = isLifetime ? "Unlimited" : creditBalance;
-
+    const generationBalance = numberValue(user?.aiGenerationCredits);
+    const downloadCredits = creditBalance;
     const savedAdsCount = ads.length;
     const planCreditLimit = getPlanCredits(planKey);
-
-    const creditProgress = isLifetime
-        ? 100
-        : planCreditLimit > 0
-            ? Math.min((creditBalance / planCreditLimit) * 100, 100)
-            : 0;
+    const generationLimit = planCreditLimit;
+    const downloadProgress = planCreditLimit > 0 ? Math.min((creditBalance / planCreditLimit) * 100, 100) : 0;
+    const generationProgress = generationLimit > 0 ? Math.min((generationBalance / generationLimit) * 100, 100) : 0;
 
     const loadAds = useCallback(
         async (signal) => {
@@ -214,6 +206,10 @@ function Dashboard() {
         },
         [token]
     );
+
+    useEffect(() => {
+        if (token && refreshUser) refreshUser().catch((error) => console.warn("Dashboard account refresh failed:", error));
+    }, [token, refreshUser]);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -668,7 +664,7 @@ function Dashboard() {
                 </section>
 
                 {/* Summary cards */}
-                <section className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <section className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
                     <div className="dashboard-card dashboard-enter dashboard-delay-1 p-5">
                         <div className="flex items-start justify-between gap-3">
                             <div>
@@ -697,7 +693,7 @@ function Dashboard() {
                     <div className="dashboard-card dashboard-enter dashboard-delay-2 p-5">
                         <div className="flex items-start justify-between gap-3">
                             <div>
-                                <p className="dashboard-label">Download credits</p>
+                                <p className="dashboard-label">Downloads / shares remaining</p>
                                 <p className="mt-3 text-3xl font-extrabold text-[#0B1F33]">
                                     {downloadCredits}
                                 </p>
@@ -715,9 +711,21 @@ function Dashboard() {
                         <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-slate-100">
                             <div
                                 className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-700"
-                                style={{ width: `${creditProgress}%` }}
+                                style={{ width: `${downloadProgress}%` }}
                             />
                         </div>
+                    </div>
+
+                    <div className="dashboard-card dashboard-enter p-5">
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <p className="dashboard-label">AI generations remaining</p>
+                                <p className="mt-3 text-3xl font-extrabold text-[#0B1F33]">{generationBalance}</p>
+                                <p className="mt-2 text-xs text-slate-500">{generationLimit} rounds included monthly</p>
+                            </div>
+                            <div className="dashboard-icon" style={{ background: "#F0EDFF", color: "#7561D8" }}><FaRocket /></div>
+                        </div>
+                        <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-gradient-to-r from-violet-500 to-cyan-400" style={{ width: `${generationProgress}%` }} /></div>
                     </div>
 
                     <div className="dashboard-card dashboard-enter dashboard-delay-3 p-5">
@@ -731,7 +739,7 @@ function Dashboard() {
                                     {isLifetime
                                         ? "Lifetime access"
                                         : hasPaid
-                                            ? "Paid plan active"
+                                            ? (isPlanActive ? "Paid plan active" : "Plan expired")
                                             : "Free account"}
                                 </p>
                             </div>
@@ -747,12 +755,12 @@ function Dashboard() {
                             <span
                                 className="dashboard-tag"
                                 style={
-                                    hasPaid
+                                    isPlanActive
                                         ? { background: "#E6FAF1", color: "#087B55" }
                                         : { background: "#FFF4E5", color: "#A45A00" }
                                 }
                             >
-                                {hasPaid ? <FaCheckCircle /> : <FaClock />}
+                                {isPlanActive ? <FaCheckCircle /> : <FaClock />}
                                 {hasPaid ? "Payment confirmed" : "Upgrade to unlock downloads"}
                             </span>
                         </div>
@@ -873,9 +881,7 @@ function Dashboard() {
 
                             <div className="flex items-center justify-between gap-4">
                                 <div>
-                                    <p className="text-xs text-blue-100/70">
-                                        Available download credits
-                                    </p>
+                                    <p className="text-xs text-blue-100/70">Downloads / shares remaining</p>
                                     <p className="mt-1 text-2xl font-extrabold">
                                         {downloadCredits}
                                     </p>
@@ -1060,7 +1066,7 @@ function Dashboard() {
                         </span>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
                         {/* Engagement chart */}
                         <div className="dashboard-card dashboard-enter p-5 sm:p-6">
                             <div className="mb-4 flex items-start justify-between gap-3">
@@ -1187,7 +1193,7 @@ function Dashboard() {
                         </div>
 
                         {/* Views growth chart */}
-                        <div className="dashboard-card dashboard-enter dashboard-delay-2 p-5 sm:p-6 xl:col-span-2">
+                        <div className="dashboard-card dashboard-enter dashboard-delay-2 p-4">
                             <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
                                 <div>
                                     <h3 className="font-extrabold text-[#0B1F33]">
@@ -1211,7 +1217,7 @@ function Dashboard() {
                                 </span>
                             </div>
 
-                            <div className="dashboard-chart" style={{ height: 280 }}>
+                            <div className="dashboard-chart" style={{ height: 170 }}>
                                 <ResponsiveContainer width="100%" height="100%">
                                     <AreaChart
                                         data={viewsGrowthData.data}

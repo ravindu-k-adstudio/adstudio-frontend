@@ -1,32 +1,6 @@
 export const PLANS = [
-    {
-        key: "starter",
-        name: "Starter",
-        price: "$7 / month",
-        ads: "5 Ads"
-    },
-    {
-        key: "basic",
-        name: "Basic",
-        price: "$10 / month",
-        ads: "7 Ads"
-    },
-    {
-        key: "growth",
-        name: "Growth",
-        price: "$19.99 / month",
-        ads: "15 Ads"
-    },
-    {
-        key: "scale",
-        name: "Scale",
-        price: "$29.99 / month",
-        ads: "40 Ads"
-    },
-    {
-        key: "lifetime",
-        name: "Lifetime",
-        price: "$99.99 One-Time",
-        ads: "Unlimited  Ads"
-    }
+  { key: "starter", name: "Starter", price: "$10", priceUsd: 10, generations: 20, downloads: 20, ads: "20 ads / month" },
+  { key: "grow", name: "Grow", price: "$29.99", priceUsd: 29.99, generations: 50, downloads: 50, ads: "50 ads / month", popular: true },
+  { key: "scale", name: "Scale", price: "$100", priceUsd: 100, generations: 200, downloads: 200, ads: "200 ads / month" }
 ];
+export const getPlanByKey = (key) => PLANS.find((p) => p.key === key) || null;

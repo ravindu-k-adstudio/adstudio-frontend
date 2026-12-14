@@ -25,7 +25,7 @@ export const CANVAS_SIZES = {
     },
 
     bookmark: {
-        editor: { width: 220, height: 520 },
+        editor: { width: 220, height: 660 },
         export: { width: 600, height: 1800 }
     },
 

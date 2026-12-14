@@ -419,8 +419,16 @@ const INITIAL_FORM = {
 
 const VOICE_LINE = "Generate your ad, or browse our templates and select your design.";
 
-export default function AIAssistanceModal({ onClose, onGenerate, onOpenTemplates }) {
-    const [step, setStep] = useState("home");
+export default function AIAssistanceModal({
+    onClose,
+    onGenerate,
+    onOpenTemplates,
+    mode = "onboarding",
+    onApplyDetails
+}) {
+    const detailsMode = mode === "details";
+    const [step, setStep] = useState(detailsMode ? "form" : "home");
+    const [logoDataUrl, setLogoDataUrl] = useState("");
     const [form, setForm] = useState(INITIAL_FORM);
     const [generating, setGenerating] = useState(false);
     const [error, setError] = useState("");
@@ -448,7 +456,7 @@ export default function AIAssistanceModal({ onClose, onGenerate, onOpenTemplates
     }, []);
 
     useEffect(() => {
-        const supported = typeof window !== "undefined" && "speechSynthesis" in window;
+        const supported = !detailsMode && typeof window !== "undefined" && "speechSynthesis" in window;
         setVoiceAvailable(Boolean(supported));
         if (!supported) return undefined;
 
@@ -459,7 +467,7 @@ export default function AIAssistanceModal({ onClose, onGenerate, onOpenTemplates
             window.clearTimeout(timer);
             stopVoice();
         };
-    }, [speakWelcome, stopVoice]);
+    }, [detailsMode, speakWelcome, stopVoice]);
 
     const updateField = (event) => {
         const { name, value } = event.target;
@@ -477,9 +485,55 @@ export default function AIAssistanceModal({ onClose, onGenerate, onOpenTemplates
         onOpenTemplates?.();
     };
 
+    const handleLogoChange = (event) => {
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        if (!file) return;
+        if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+            setError("Please choose a PNG, JPG, or WEBP logo.");
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            setError("Logo must be 5 MB or smaller.");
+            return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+            setLogoDataUrl(String(reader.result || ""));
+            setError("");
+        };
+        reader.onerror = () => setError("Could not read the logo file.");
+        reader.readAsDataURL(file);
+    };
+
     const handleSubmit = async (event) => {
         event.preventDefault();
         setError("");
+
+        if (detailsMode) {
+            const details = {
+                businessName: form.businessName.trim(),
+                tagline: form.tagline.trim(),
+                description: form.description.trim(),
+                offer: form.offer.trim(),
+                phone: form.phone.trim(),
+                email: form.email.trim(),
+                address: form.address.trim(),
+                website: form.website?.trim() || "",
+                logoDataUrl
+            };
+            if (!Object.values(details).some((value) => Boolean(value))) {
+                setError("Enter at least one detail or upload a logo before applying.");
+                return;
+            }
+            try {
+                await onApplyDetails?.(details);
+                handleClose();
+            } catch (err) {
+                setError(err?.message || "Could not apply these details. Please try again.");
+            }
+            return;
+        }
 
         if (!form.businessName.trim()) {
             setError("Please enter your business or brand name.");
@@ -523,7 +577,7 @@ export default function AIAssistanceModal({ onClose, onGenerate, onOpenTemplates
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="ai-assistance-title"
-                className={`adstudio-ai-panel flex w-full flex-col overflow-hidden border border-white/70 bg-white shadow-2xl sm:rounded-3xl ${step === "home" ? "max-h-[52dvh] sm:max-h-[min(520px,72vh)] sm:max-w-md" : "max-h-[54dvh] sm:max-h-[min(680px,78vh)] sm:max-w-xl"
+                className={`adstudio-ai-panel flex w-full flex-col overflow-hidden border border-white/70 bg-white shadow-2xl sm:rounded-3xl ${!detailsMode && step === "home" ? "max-h-[52dvh] sm:max-h-[min(520px,72vh)] sm:max-w-md" : "max-h-[86dvh] sm:max-h-[min(760px,90vh)] sm:max-w-xl"
                     } rounded-t-3xl sm:rounded-3xl`}
             >
                 <header className="relative shrink-0 overflow-hidden bg-gradient-to-br from-slate-950 via-indigo-950 to-violet-800 px-4 py-3.5 text-white sm:px-6 sm:py-4">
@@ -534,10 +588,10 @@ export default function AIAssistanceModal({ onClose, onGenerate, onOpenTemplates
                                 <span aria-hidden="true">✦</span> AdStudio Assistant
                             </div>
                             <h2 id="ai-assistance-title" className="text-xl font-extrabold leading-tight tracking-tight sm:text-2xl">
-                                {step === "home" ? "Let’s create your next ad" : "Tell us a little about your ad"}
+                                {detailsMode ? "Set your business details" : step === "home" ? "Let’s create your next ad" : "Tell us a little about your ad"}
                             </h2>
                             <p className="mt-1 text-xs leading-5 text-indigo-100 sm:text-sm">
-                                {step === "home" ? "Choose the easiest way to get started." : "No prompt-writing needed — fill in what you know."}
+                                {detailsMode ? "Add your logo, business information, contacts and offer. Only filled fields will be applied." : step === "home" ? "Choose the easiest way to get started." : "No prompt-writing needed — fill in what you know."}
                             </p>
                         </div>
                         <button
@@ -551,7 +605,7 @@ export default function AIAssistanceModal({ onClose, onGenerate, onOpenTemplates
                     </div>
                 </header>
 
-                {step === "home" ? (
+                {!detailsMode && step === "home" ? (
                     <div className="adstudio-ai-home-body flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 sm:p-5">
                         <div className="rounded-2xl border border-violet-100 bg-gradient-to-r from-violet-50 to-indigo-50 p-3.5">
                             <div className="flex items-center gap-3">
@@ -575,7 +629,7 @@ export default function AIAssistanceModal({ onClose, onGenerate, onOpenTemplates
 
                         <button
                             type="button"
-                            onClick={() => { stopVoice(); setError(""); setStep("questionnaire"); }}
+                            onClick={() => { stopVoice(); onClose?.(); onGenerate?.(); }}
                             className="group flex w-full items-center gap-3 rounded-2xl border border-violet-200 bg-white p-3.5 text-left shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-violet-400 hover:bg-violet-50 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-violet-100"
                         >
                             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 to-indigo-700 text-xl text-white shadow-md transition group-hover:scale-105" aria-hidden="true">✦</span>
@@ -606,6 +660,7 @@ export default function AIAssistanceModal({ onClose, onGenerate, onOpenTemplates
                     <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
                         <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                {!detailsMode && <>
                                 <div>
                                     <label htmlFor="ai-business-type" className={labelClass}>Business type</label>
                                     <select id="ai-business-type" name="businessType" value={form.businessType} onChange={updateField} className={inputClass}>
@@ -618,9 +673,10 @@ export default function AIAssistanceModal({ onClose, onGenerate, onOpenTemplates
                                         {CANVAS_SIZES.map((size) => <option key={size.value} value={size.value}>{size.label}</option>)}
                                     </select>
                                 </div>
+                                </>}
                                 <div className="sm:col-span-2">
-                                    <label htmlFor="ai-business-name" className={labelClass}>Business or brand name <span className="normal-case font-medium text-slate-400">(required)</span></label>
-                                    <input id="ai-business-name" name="businessName" value={form.businessName} onChange={updateField} required maxLength={100} placeholder="e.g. Urban Table" className={inputClass} />
+                                    <label htmlFor="ai-business-name" className={labelClass}>Business or brand name <span className="normal-case font-medium text-slate-400">{detailsMode ? "(optional)" : "(required)"}</span></label>
+                                    <input id="ai-business-name" name="businessName" value={form.businessName} onChange={updateField} required={!detailsMode} maxLength={100} placeholder="e.g. Urban Table" className={inputClass} />
                                 </div>
                                 <div className="sm:col-span-2">
                                     <label htmlFor="ai-tagline" className={labelClass}>Tagline <span className="normal-case font-medium text-slate-400">(optional)</span></label>
@@ -646,19 +702,30 @@ export default function AIAssistanceModal({ onClose, onGenerate, onOpenTemplates
                                     <label htmlFor="ai-address" className={labelClass}>Address or location <span className="normal-case font-medium text-slate-400">(optional)</span></label>
                                     <input id="ai-address" name="address" value={form.address} onChange={updateField} maxLength={180} placeholder="Business address" className={inputClass} />
                                 </div>
+                                {detailsMode && <>
                                 <div className="sm:col-span-2">
+                                    <label htmlFor="ai-website" className={labelClass}>Website <span className="normal-case font-medium text-slate-400">(optional)</span></label>
+                                    <input id="ai-website" name="website" value={form.website || ""} onChange={updateField} maxLength={180} placeholder="www.yourbusiness.com" className={inputClass} />
+                                </div>
+                                <div className="sm:col-span-2">
+                                    <label htmlFor="ai-logo" className={labelClass}>Business logo <span className="normal-case font-medium text-slate-400">(optional · PNG, JPG, WEBP · max 5 MB)</span></label>
+                                    <input id="ai-logo" type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoChange} className={inputClass + " file:mr-3 file:rounded-lg file:border-0 file:bg-violet-100 file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-violet-800"} />
+                                    {logoDataUrl && <div className="mt-2 flex items-center gap-3"><img src={logoDataUrl} alt="Selected logo" className="h-14 w-14 rounded-lg border border-slate-200 bg-white object-contain p-1" /><button type="button" onClick={() => setLogoDataUrl("")} className="text-xs font-bold text-red-600">Remove logo</button></div>}
+                                </div>
+                                </>}
+                                {!detailsMode && <div className="sm:col-span-2">
                                     <label htmlFor="ai-extra-prompt" className={labelClass}>Extra design notes <span className="normal-case font-medium text-slate-400">(optional)</span></label>
                                     <textarea id="ai-extra-prompt" name="prompt" value={form.prompt} onChange={updateField} rows={2} maxLength={1200} placeholder="Optional: colors, mood, audience, or anything else. You can leave this blank." className={inputClass + " resize-y"} />
-                                </div>
+                                </div>}
                             </div>
                             {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{error}</div>}
-                            <p className="rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs leading-5 text-slate-500">We’ll match your details to an existing AdStudio template. The result stays editable in the normal editor; no external AI service is used.</p>
+                            <p className="rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs leading-5 text-slate-500">{detailsMode ? "Your details will replace matching placeholder text in the current canvas. Existing elements and layout are preserved; empty fields are left unchanged." : "We’ll match your details to an existing AdStudio template. The result stays editable in the normal editor; no external AI service is used."}</p>
                         </div>
                         <footer className="flex shrink-0 gap-2 border-t border-slate-100 bg-white px-4 py-3 sm:px-6">
-                            <button type="button" onClick={() => { setError(""); setStep("home"); }} className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50">Back</button>
+                            {!detailsMode && <button type="button" onClick={() => { setError(""); setStep("home"); }} className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50">Back</button>}
                             <button type="button" onClick={handleClose} className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50">Close</button>
                             <button type="submit" disabled={generating} className="flex min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-700 to-indigo-700 px-3 py-2.5 text-sm font-extrabold text-white shadow-md transition hover:brightness-110 disabled:cursor-wait disabled:opacity-70">
-                                {generating ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />Preparing…</> : <>✦ Generate my ad</>}
+                                {generating ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />Applying…</> : detailsMode ? <>✓ Apply details to ad</> : <>✦ Generate my ad</>}
                             </button>
                         </footer>
                     </form>

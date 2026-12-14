@@ -5,7 +5,7 @@ import { useAuth } from "../context/AuthContext";
 
 const API_URL =
     import.meta.env.VITE_API_URL ||
-    "http://192.168.1.28:5000/api";
+    "http://localhost:5000/api";
 
 export default function PaymentSuccess() {
     const navigate = useNavigate();

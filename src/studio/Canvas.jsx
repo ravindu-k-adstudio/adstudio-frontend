@@ -9,7 +9,8 @@ import {
     Transformer,
     RegularPolygon,
     Group,
-    Star
+    Star,
+    Shape
 } from "react-konva";
 import { useRef, useState, useEffect, forwardRef, Fragment } from "react";
 import FloatingToolbar from "./FloatinngToolbar";
@@ -46,6 +47,33 @@ const getBlockShape = (b) => {
 
     const w = b.width;
     const h = b.height;
+
+    if (b.shape === "shade" && b.shadeShape === "curve") {
+        return <Shape
+            key={b.id}
+            x={b.x}
+            y={b.y}
+            width={w}
+            height={h}
+            rotation={b.rotation}
+            fill={b.fill}
+            draggable
+            sceneFunc={(context, shape) => {
+                context.beginPath();
+                context.moveTo(0, 0);
+                context.lineTo(w * 0.48, 0);
+                context.bezierCurveTo(w * 1.08, h * 0.18, w * 1.08, h * 0.82, w * 0.48, h);
+                context.lineTo(0, h);
+                context.closePath();
+                context.fillStrokeShape(shape);
+            }}
+        />;
+    }
+
+    if (b.shape === "shade" && Array.isArray(b.shadePoints)) {
+        const points = b.shadePoints.map((value, index) => value * (index % 2 === 0 ? w / 100 : h / 100));
+        return <Line key={b.id} x={b.x} y={b.y} points={points} closed fill={b.fill} rotation={b.rotation} draggable />;
+    }
 
     if (b.shape === "rectangle" || !b.shape) {
         return <Rect key={b.id} {...b} />;
@@ -187,7 +215,8 @@ const Canvas = forwardRef(function Canvas(
         onReplaceDiscountTag,
         onOpenWordArt,
         onOpenDiscountTags,
-        onOpenAIAssistance,
+        onOpenAIAdGenerator,
+        onOpenSetDetails,
         hideCanvasToolbar = false,
         discountTags = [],
         setDiscountTags,
@@ -227,7 +256,7 @@ const Canvas = forwardRef(function Canvas(
         visitingCard: [320, 180],
         businessCard: [350, 200],
 
-        bookmark: [220, 520],
+        bookmark: [220, 660],
 
         instagramPost: [420, 420],
         instagramStory: [320, 570],
@@ -272,6 +301,7 @@ const Canvas = forwardRef(function Canvas(
 
     const [toolbarPos, setToolbarPos] = useState({ x: 0, y: 0 });
     const [isMobileToolbarOpen, setIsMobileToolbarOpen] = useState(false);
+    const [toolbarExpanded, setToolbarExpanded] = useState(true);
     useEffect(() => {
         if (hideCanvasToolbar) {
             setIsMobileToolbarOpen(false);
@@ -908,7 +938,7 @@ const Canvas = forwardRef(function Canvas(
         if (!selectedId) return;
 
         setTexts(prev => prev.filter(t => t.id !== selectedId));
-        setImages(prev => prev.filter(i => i.id !== selectedId));
+        setImages(prev => prev.filter(i => i.id !== selectedId && i.socialParentId !== selectedId));
         if (setIcons) {
             setIcons(prev =>
                 prev.filter(i => i.id !== selectedId)
@@ -955,6 +985,7 @@ const Canvas = forwardRef(function Canvas(
                 className="adstudio-toolbar-shell"
                 style={{
                     display: hideCanvasToolbar ? "none" : "flex",
+                    flexDirection: "column",
                     position: "absolute",
                     top: 12,
                     left: "50%",
@@ -967,35 +998,45 @@ const Canvas = forwardRef(function Canvas(
                     boxSizing: "border-box",
                 }}
             >
-                <div className="adstudio-canvas-toolbar">
+                <button
+                    type="button"
+                    className="adstudio-toolbar-toggle"
+                    onClick={() => setToolbarExpanded(value => !value)}
+                    aria-expanded={toolbarExpanded}
+                    title={toolbarExpanded ? "Collapse canvas toolbar" : "Show canvas toolbar"}
+                >
+                    <span>{toolbarExpanded ? "⌃" : "☰"}</span>
+                    {toolbarExpanded ? "Hide tools" : "Canvas tools"}
+                </button>
+                {toolbarExpanded && <div className="adstudio-canvas-toolbar">
                     {/* KEEP ALL YOUR EXISTING TOOL BUTTONS HERE */}
 
 
-                    {/* AI ASSISTANCE */}
+                    {/* AI AD GENERATOR */}
                     <button
                         type="button"
                         className="adstudio-tool-button adstudio-ai-button"
                         onClick={() => {
-                            if (onOpenAIAssistance) {
-                                onOpenAIAssistance();
+                            if (onOpenAIAdGenerator) {
+                                onOpenAIAdGenerator();
                             } else {
                                 window.dispatchEvent(
-                                    new CustomEvent("adstudio-open-ai-assistance")
+                                    new CustomEvent("adstudio-open-ai-generator")
                                 );
                             }
                         }}
-                        title="AI Assistance"
-                        data-tippy-content="AI Assistance"
-                        aria-label="Open AI Assistance"
+                        title="AI Ad Generator"
+                        data-tippy-content="AI Ad Generator"
+                        aria-label="Open AI Ad Generator"
                     >
                         <span className="adstudio-tool-icon" aria-hidden="true">
                             ✦
                         </span>
                         <span className="adstudio-tool-label">
-                            AI Assistance
+                            AI Ad Generator
                         </span>
                         <span className="adstudio-beta-label">
-                            Beta
+                            AI
                         </span>
                     </button>
 
@@ -1133,8 +1174,19 @@ const Canvas = forwardRef(function Canvas(
                     </button>
 
 
-                </div>
+                </div>}
 
+
+                {toolbarExpanded && <button
+                    type="button"
+                    className="adstudio-set-details-button"
+                    onClick={() => onOpenSetDetails?.()}
+                    title="Add your logo, business and contact details to this ad"
+                    aria-label="Set Details Once"
+                >
+                    <span aria-hidden="true">✦</span>
+                    Set Details Once
+                </button>}
 
             </div>
 
@@ -1306,6 +1358,18 @@ const Canvas = forwardRef(function Canvas(
             )}
 
 
+            {blocks?.some(block => block.id === selectedId) && (() => {
+                const selectedBlock = blocks.find(block => block.id === selectedId);
+                return (
+                    <div style={{ position: "fixed", left: toolbarPos.x, top: toolbarPos.y + 38, transform: "translateX(-50%)", zIndex: 105, display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", borderRadius: 10, background: "#fff", border: "1px solid #e2e8f0", boxShadow: "0 10px 30px rgba(0,0,0,.16)" }}>
+                        <span style={{ fontSize: 11, fontWeight: 600, color: "#475569" }}>Block color</span>
+                        <input type="color" value={/^#[0-9a-f]{6}$/i.test(selectedBlock.fill || "") ? selectedBlock.fill : "#0b1f33"}
+                            onChange={event => setBlocks(previous => previous.map(block => block.id === selectedId ? { ...block, fill: event.target.value } : block))}
+                            style={{ width: 30, height: 30, padding: 0, border: 0, background: "transparent", cursor: "pointer" }} />
+                    </div>
+                );
+            })()}
+
             {/* ================= DISCOUNT TAG EDITOR ================= */}
 
             {selectedElement?.type === "discountTag" && (
@@ -1471,6 +1535,16 @@ const Canvas = forwardRef(function Canvas(
                             pushHistory();
                         }, 0);
 
+                        return;
+                    }
+
+                    // Duplicate images and grouped social bars as one editable canvas object.
+                    if (images.some(item => String(item.id) === String(selectedElement.id))) {
+                        const source = images.find(item => String(item.id) === String(selectedElement.id));
+                        const duplicated = { ...source, id: createId(), x: (source.x || 0) + 28, y: (source.y || 0) + 28 };
+                        setImages(prev => [...prev, duplicated]);
+                        setSelectedId(duplicated.id);
+                        setTimeout(() => pushHistory(), 0);
                         return;
                     }
 
@@ -1765,7 +1839,115 @@ const Canvas = forwardRef(function Canvas(
 
                                 <Layer listening={!DRAW_TOOLS.includes(tool)}>
 
-                                    {images.map(img => (
+                                    {images.map(img => {
+                                        if (img.type === "socialIcon" || img.assetType === "socialIcon") {
+                                            const iconSize = 44;
+                                            const radius = img.chipShape === "square" ? 7 : img.chipShape === "pill" ? 24 : 13;
+                                            return (
+                                                <Group
+                                                    key={img.id}
+                                                    ref={node => registerNode(img.id, node)}
+                                                    x={img.x} y={img.y}
+                                                    scaleX={(img.width || iconSize) / iconSize}
+                                                    scaleY={(img.height || iconSize) / iconSize}
+                                                    rotation={img.rotation || 0}
+                                                    draggable={!DRAW_TOOLS.includes(tool)}
+                                                    listening={!DRAW_TOOLS.includes(tool)}
+                                                    onClick={e => { if (DRAW_TOOLS.includes(tool)) return; e.cancelBubble = true; setEditingBackground(false); setSelectedId(img.id); selectedNodeRef.current = e.currentTarget; }}
+                                                    onTap={e => { e.cancelBubble = true; setEditingBackground(false); setSelectedId(img.id); selectedNodeRef.current = e.currentTarget; }}
+                                                    onDragEnd={e => { const { x, y } = e.currentTarget.position(); setImages(prev => prev.map(item => item.id === img.id ? { ...item, x, y } : item)); pushHistory(); }}
+                                                    onTransformEnd={e => {
+                                                        const node = e.currentTarget;
+                                                        const nextWidth = Math.max(24, iconSize * node.scaleX());
+                                                        const nextHeight = Math.max(24, iconSize * node.scaleY());
+                                                        setImages(prev => prev.map(item => item.id === img.id ? { ...item, x: node.x(), y: node.y(), width: nextWidth, height: nextHeight, rotation: node.rotation() } : item));
+                                                        node.scaleX(1); node.scaleY(1); pushHistory();
+                                                    }}
+                                                >
+                                                    {img.chipShape === "circle" ? (
+                                                        <Circle x={iconSize / 2} y={iconSize / 2} radius={iconSize / 2} fill={img.chipColor || "#ffffff"} stroke="rgba(255,255,255,.9)" strokeWidth={0.7} />
+                                                    ) : (
+                                                        <Rect x={0} y={0} width={iconSize} height={iconSize} cornerRadius={img.chipShape === "square" ? 0 : img.chipShape === "pill" ? 22 : 8} fill={img.chipColor || "#ffffff"} stroke="rgba(255,255,255,.9)" strokeWidth={0.7} />
+                                                    )}
+                                                    {img.image && <KonvaImage image={img.image} x={9} y={9} width={26} height={26} listening={false} />}
+                                                </Group>
+                                            );
+                                        }
+                                        if (img.type === "socialBar" || img.assetType === "socialBar") {
+                                            const metrics = {
+                                                vertical: { width: 78, height: 330 },
+                                                scattered: { width: 360, height: 112 },
+                                                horizontal: { width: 360, height: 76 },
+                                                compact: { width: 310, height: 64 }
+                                            }[img.layout || "horizontal"] || { width: 240, height: 68 };
+                                            const radius = img.radiusStyle === "square" ? 0 : img.radiusStyle === "pill" ? 36 : 16;
+                                            return (
+                                                <Group
+                                                    key={img.id}
+                                                    ref={node => registerNode(img.id, node)}
+                                                    x={img.x} y={img.y}
+                                                    scaleX={(img.width || metrics.width) / metrics.width}
+                                                    scaleY={(img.height || metrics.height) / metrics.height}
+                                                    rotation={img.rotation || 0}
+                                                    draggable={!DRAW_TOOLS.includes(tool)}
+                                                    listening={!DRAW_TOOLS.includes(tool)}
+                                                    onClick={e => { if (DRAW_TOOLS.includes(tool)) return; e.cancelBubble = true; setEditingBackground(false); setSelectedId(img.id); selectedNodeRef.current = e.currentTarget; }}
+                                                    onTap={e => { e.cancelBubble = true; setEditingBackground(false); setSelectedId(img.id); selectedNodeRef.current = e.currentTarget; }}
+                                                    onDragStart={e => { const node = e.currentTarget; node.setAttr("_socialLastX", node.x()); node.setAttr("_socialLastY", node.y()); }}
+                                                    onDragMove={e => {
+                                                        const node = e.currentTarget;
+                                                        const dx = node.x() - (node.getAttr("_socialLastX") ?? node.x());
+                                                        const dy = node.y() - (node.getAttr("_socialLastY") ?? node.y());
+                                                        if (dx || dy) {
+                                                            images.filter(item => item.socialParentId === img.id).forEach(item => {
+                                                                const childNode = nodeRegistryRef.current.get(String(item.id));
+                                                                if (childNode) childNode.position({ x: childNode.x() + dx, y: childNode.y() + dy });
+                                                            });
+                                                        }
+                                                        node.setAttr("_socialLastX", node.x()); node.setAttr("_socialLastY", node.y());
+                                                    }}
+                                                    onDragEnd={e => {
+                                                        const { x, y } = e.currentTarget.position();
+                                                        setImages(prev => prev.map(item => {
+                                                            if (item.id === img.id) return { ...item, x, y };
+                                                            if (item.socialParentId === img.id) {
+                                                                const childNode = nodeRegistryRef.current.get(String(item.id));
+                                                                return childNode ? { ...item, x: childNode.x(), y: childNode.y() } : item;
+                                                            }
+                                                            return item;
+                                                        }));
+                                                        pushHistory();
+                                                    }}
+                                                    onTransformEnd={e => {
+                                                        const node = e.currentTarget;
+                                                        const sx = node.scaleX(), sy = node.scaleY();
+                                                        const nextWidth = Math.max(50, metrics.width * sx);
+                                                        const nextHeight = Math.max(35, metrics.height * sy);
+                                                        const x = node.x(), y = node.y();
+                                                        const updated = { x, y, width: nextWidth, height: nextHeight, rotation: node.rotation() };
+                                                        const uniformIconScale = Math.max(0.05, Math.min(Math.abs(sx), Math.abs(sy)));
+                                                        setImages(prev => prev.map(item => {
+                                                            if (item.id === img.id) return { ...item, ...updated };
+                                                            if (item.socialParentId === img.id) {
+                                                                const oldWidth = item.width || 44;
+                                                                const oldHeight = item.height || 44;
+                                                                const nextWidth = oldWidth * uniformIconScale;
+                                                                const nextHeight = oldHeight * uniformIconScale;
+                                                                const centerX = x + ((item.x - img.x) + oldWidth / 2) * sx;
+                                                                const centerY = y + ((item.y - img.y) + oldHeight / 2) * sy;
+                                                                return { ...item, x: centerX - nextWidth / 2, y: centerY - nextHeight / 2, width: nextWidth, height: nextHeight };
+                                                            }
+                                                            return item;
+                                                        }));
+                                                        node.scaleX(1); node.scaleY(1);
+                                                        pushHistory();
+                                                    }}
+                                                >
+                                                    <Rect x={0} y={0} width={metrics.width} height={metrics.height} fill={img.bgColor || "#101010"} opacity={img.bgOpacity ?? 0.72} cornerRadius={radius} shadowColor="#000000" shadowBlur={5} shadowOpacity={0.2} />
+                                                </Group>
+                                            );
+                                        }
+                                        return (
                                         <KonvaImage
                                             key={img.id}
 
@@ -1933,7 +2115,8 @@ const Canvas = forwardRef(function Canvas(
                                             }}
 
                                         />
-                                    ))}
+                                        );
+                                    })}
 
                                 </Layer>
 
@@ -2894,7 +3077,9 @@ const Canvas = forwardRef(function Canvas(
                                         rotateEnabled={true}
                                         keepRatio={
                                             selectedElement?.type === "icon" ||
-                                            selectedElement?.type === "discountTag"
+                                            selectedElement?.type === "discountTag" ||
+                                            selectedElement?.type === "socialIcon" ||
+                                            selectedElement?.assetType === "socialIcon"
                                         }
                                         centeredScaling={false}
                                         enabledAnchors={[

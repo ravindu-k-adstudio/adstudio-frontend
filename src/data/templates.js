@@ -35,7 +35,7 @@ export const TEMPLATE_SIZES = {
     visitingCard: [320, 180],
     businessCard: [350, 200],
 
-    bookmark: [220, 520],
+    bookmark: [220, 660],
 
     instagramPost: [420, 420],
     instagramStory: [320, 570],

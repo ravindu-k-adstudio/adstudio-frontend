@@ -87,7 +87,7 @@
 
 //             const API_URL =
 //                 import.meta.env.VITE_API_URL ||
-//                 "http://192.168.1.28:5000/api";
+//                 "http://localhost:5000/api";
 
 //             const res = await fetch(
 //                 `${API_URL}/user/consume`,
@@ -872,7 +872,9 @@ import {
     FaDownload,
     FaFileExport,
     FaShareAlt,
-    FaSave
+    FaSave,
+    FaMoon,
+    FaSun
 } from "react-icons/fa";
 
 import Tippy from "@tippyjs/react";
@@ -908,6 +910,9 @@ export default function TopBar({
     adId,
     setAdId,
     onOpenTemplates,
+    aiGenerationId = null,
+    uiTheme = "light",
+    onToggleUiTheme,
     t = {}
 }) {
     const {
@@ -976,16 +981,19 @@ export default function TopBar({
                 const API_URL =
                     import.meta.env
                         .VITE_API_URL ||
-                    "http://192.168.1.28:5000/api";
+                    "http://localhost:5000/api";
 
                 const res = await fetch(
                     `${API_URL}/user/consume`,
                     {
                         method: "POST",
                         headers: {
-                            Authorization:
-                                `Bearer ${token}`
-                        }
+                            Authorization: `Bearer ${token}`,
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify(
+                            aiGenerationId ? { generationId: aiGenerationId } : {}
+                        )
                     }
                 );
 
@@ -1727,6 +1735,16 @@ export default function TopBar({
                         <FaShareAlt />
                         Share
                     </button>
+                    <button
+                        type="button"
+                        onClick={onToggleUiTheme}
+                        className="adstudio-theme-toggle"
+                        title={`Switch to ${uiTheme === "dark" ? "light" : "dark"} mode`}
+                        aria-label={`Switch to ${uiTheme === "dark" ? "light" : "dark"} mode`}
+                    >
+                        {uiTheme === "dark" ? <FaSun /> : <FaMoon />}
+                        <span>{uiTheme === "dark" ? "Light" : "Dark"}</span>
+                    </button>
                 </div>
             </div>
 
@@ -1739,6 +1757,15 @@ export default function TopBar({
                 <span>
                     Ad Studio
                 </span>
+                <button
+                    type="button"
+                    onClick={onToggleUiTheme}
+                    className="adstudio-theme-toggle mobile-theme-toggle"
+                    title={`Switch to ${uiTheme === "dark" ? "light" : "dark"} mode`}
+                    aria-label={`Switch to ${uiTheme === "dark" ? "light" : "dark"} mode`}
+                >
+                    {uiTheme === "dark" ? <FaSun /> : <FaMoon />}
+                </button>
 
                 <div className="icon-item">
                     <button

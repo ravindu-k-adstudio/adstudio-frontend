@@ -2,7 +2,9 @@ import React, { useEffect, useState } from "react";
 import { PLANS } from "../services/plans";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import adCollection from "../assets/ad-collection.png";
+import sampleAdOne from "../assets/adsample1.png";
+import sampleAdTwo from "../assets/sample-ad.png";
+
 
 const COUNTRIES = [
     "Sri Lanka",
@@ -143,7 +145,7 @@ export default function PricingPage() {
 
             const API_URL =
                 import.meta.env.VITE_API_URL ||
-                "http://192.168.1.28:5000/api";
+                "http://localhost:5000/api";
 
             const token = localStorage.getItem("token");
 
@@ -323,7 +325,7 @@ export default function PricingPage() {
             </div>
 
             {/* PRICING CARDS */}
-            <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6 px-4 md:px-8">
+            <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 px-4 md:px-8 max-w-7xl mx-auto">
 
                 {PLANS.map((plan) => (
 
@@ -352,28 +354,16 @@ export default function PricingPage() {
                         </h3>
 
                         <div className="text-center mb-4">
-
-                            <p className="text-4xl font-extrabold text-cyan-400">
-                                LKR{" "}
-                                {(
-                                    Number(
-                                        plan.price.replace(
-                                            /[^\d.]/g,
-                                            ""
-                                        )
-                                    ) * 327
-                                ).toLocaleString("en-LK")}
-                            </p>
-
-                            <p className="text-lg font-semibold text-blue-100 mt-1">
-                                {plan.price} USD
-                            </p>
-
+                            <p className="text-4xl font-extrabold text-cyan-400">{plan.price} <span className="text-sm font-medium text-blue-100">USD</span></p>
+                            <p className="text-xs font-medium text-blue-100/70 mt-2">Approx. LKR {(plan.priceUsd * 327).toLocaleString("en-LK", { maximumFractionDigits: 0 })} / month</p>
                         </div>
 
-                        <p className="text-blue-100 mb-5 text-center">
-                            {plan.ads}
-                        </p>
+                        <div className="text-blue-100 mb-5 text-center space-y-2">
+                            <p className="text-lg font-bold">{plan.ads}</p>
+                            <p className="text-sm">{plan.generations} AI generation rounds</p>
+                            <p className="text-sm">{plan.downloads} downloads / shares</p>
+                            <p className="text-xs text-blue-100/60">Both limits renew every paid month</p>
+                        </div>
 
                         <ul className="space-y-3 text-sm text-blue-100 mb-8">
 
@@ -418,20 +408,13 @@ export default function PricingPage() {
                     Ads You Can Create
                 </h3>
 
-                <div className="max-w-6xl mx-auto">
-
-                    <img
-                        src={adCollection}
-                        alt="Sample ad designs"
-                        className="
-                            w-full
-                            rounded-3xl
-                            border
-                            border-white/10
-                            shadow-[0_25px_80px_rgba(0,0,0,0.45)]
-                        "
-                    />
-
+                <div className="max-w-6xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5">
+                    {[sampleAdOne, sampleAdTwo, "/templates/restaurent.jpg", "/templates/hotel.jpg", "/templates/studio.jpg"].map((src, index) => (
+                        <div key={src} className="overflow-hidden rounded-2xl border border-white/10 bg-white/5 shadow-[0_20px_50px_rgba(0,0,0,0.3)]">
+                            <img src={src} alt={`AdStudio sample advertisement ${index + 1}`} className="w-full h-64 object-contain bg-slate-900/50" />
+                            <p className="py-3 text-center text-sm font-semibold text-blue-100">Sample advertisement {index + 1}</p>
+                        </div>
+                    ))}
                 </div>
 
             </div>

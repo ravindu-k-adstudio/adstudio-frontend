@@ -1,0 +1,2 @@
+.dashboard-chart { height: 170px !important; min-height: 170px !important; }
+@media (max-width: 1023px) { .dashboard-chart { height: 190px !important; } }

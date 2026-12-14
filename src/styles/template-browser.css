@@ -1,4 +1,4 @@
-/* .tb-overlay {
+.tb-overlay {
   position: fixed;
   inset: 0;
   z-index: 10000;
@@ -671,7 +671,7 @@
   }
 }
 
-/* Business-photo template previews and native discount tags */
+/* Business-photo template previews and native discount tags 
 .tb-business-photo-overlay {
   position: absolute;
   z-index: 2;
